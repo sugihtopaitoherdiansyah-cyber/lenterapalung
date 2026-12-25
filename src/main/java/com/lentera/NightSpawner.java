@@ -6,22 +6,32 @@ import net.minecraft.registry.tag.BiomeTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
 import net.minecraft.util.TypeFilter;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.biome.Biome;
 
 /** Memunculkan satu monster per malam di laut dekat pemain. */
 public final class NightSpawner {
+    private static final int WARNING_TICKS = 20 * 15;
+
     private static long lastSpawnNight = -1;
+    private static BlockPos pending;
+    private static int countdown;
 
     public static void tick(MinecraftServer server) {
-        if (server.getTicks() % 100 != 0) return;
-
         ServerWorld world = server.getOverworld();
-        if (world.getDifficulty() == Difficulty.PEACEFUL || !AbyssEntity.isNight(world)) return;
+        if (world.getDifficulty() == Difficulty.PEACEFUL || !AbyssEntity.isNight(world)) {
+            pending = null;
+            return;
+        }
+        if (pending != null) {
+            if (--countdown <= 0) spawn(world);
+            return;
+        }
+        if (server.getTicks() % 100 != 0) return;
 
         long night = world.getTimeOfDay() / 24000L;
         if (night == lastSpawnNight) return;
@@ -35,23 +45,29 @@ public final class NightSpawner {
                     player.getBlockPos(), 128, 16, 64);
             if (ocean == null) continue;
 
-            AbyssEntity abyss = LenteraMod.ABYSS.create(world);
-            if (abyss == null) return;
-
-            BlockPos pos = ocean.getFirst();
-            Random random = world.getRandom();
-            abyss.refreshPositionAndAngles(pos.getX(), world.getSeaLevel() - 4, pos.getZ(),
-                    random.nextFloat() * 360f, 0f);
-            if (world.spawnEntity(abyss)) {
-                lastSpawnNight = night;
-                world.getPlayers().forEach(p ->
-                        p.sendMessage(Text.translatable("message.lentera_palung.rise"), true));
+            pending = ocean.getFirst();
+            countdown = WARNING_TICKS;
+            for (ServerPlayerEntity listener : world.getPlayers()) {
+                listener.playSoundToPlayer(LenteraMod.ROAR, SoundCategory.HOSTILE, 1.0f, 1.0f);
+                listener.sendMessage(Text.translatable("message.lentera_palung.rise"), true);
             }
             return;
         }
     }
 
+    private static void spawn(ServerWorld world) {
+        BlockPos pos = pending;
+        pending = null;
+        AbyssEntity abyss = LenteraMod.ABYSS.create(world);
+        if (abyss == null) return;
+
+        abyss.refreshPositionAndAngles(pos.getX(), world.getSeaLevel() - 3, pos.getZ(),
+                world.getRandom().nextFloat() * 360f, 0f);
+        if (world.spawnEntity(abyss)) lastSpawnNight = world.getTimeOfDay() / 24000L;
+    }
+
     public static void clear() {
         lastSpawnNight = -1;
+        pending = null;
     }
 }

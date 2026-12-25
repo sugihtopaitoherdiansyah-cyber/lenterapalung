@@ -18,6 +18,7 @@ import net.minecraft.item.SpawnEggItem;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.GameRules;
 
@@ -42,6 +43,9 @@ public class LenteraMod implements ModInitializer {
     public static final Item SPAWN_EGG = Registry.register(
             Registries.ITEM, id("abyss_spawn_egg"),
             new SpawnEggItem(ABYSS, 0x0B2B36, 0x3FF5E0, new Item.Settings()));
+
+    public static final SoundEvent ROAR = Registry.register(
+            Registries.SOUND_EVENT, id("roar"), SoundEvent.of(id("roar")));
 
     public static final GameRules.Key<GameRules.BooleanRule> SEVER_RULE = GameRuleRegistry.register(
             "lenteraPotongTubuh", GameRules.Category.MOBS, GameRuleFactory.createBooleanRule(true));

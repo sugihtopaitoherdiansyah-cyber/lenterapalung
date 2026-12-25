@@ -107,9 +107,13 @@ public class AbyssModel extends SinglePartEntityModel<AbyssEntity> {
     public void setAngles(AbyssEntity entity, float limbAngle, float limbDistance,
                           float age, float headYaw, float headPitch) {
         float swim = age * 0.12f;
-        this.tail1.yaw = MathHelper.sin(swim) * 0.2f;
-        this.tail2.yaw = MathHelper.sin(swim - 1.0f) * 0.3f;
-        this.tail3.yaw = MathHelper.sin(swim - 2.0f) * 0.4f;
+        // Ekor bergoyang pelan saat diam, lebar saat bergerak.
+        float moving = MathHelper.clamp(limbDistance, 0.0f, 1.0f);
+        float beat = age * 0.22f;
+        float sway = 0.08f + 0.35f * moving;
+        this.tail1.yaw = MathHelper.sin(beat) * sway;
+        this.tail2.yaw = MathHelper.sin(beat - 1.0f) * sway * 1.3f;
+        this.tail3.yaw = MathHelper.sin(beat - 2.0f) * sway * 1.6f;
         this.leftFin.roll = MathHelper.sin(swim) * 0.35f;
         this.rightFin.roll = -this.leftFin.roll;
         this.leftRearFin.roll = MathHelper.sin(swim - 1.2f) * 0.3f;

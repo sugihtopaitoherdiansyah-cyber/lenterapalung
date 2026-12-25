@@ -13,15 +13,18 @@ import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
 
 public class AbyssEntity extends MobEntity {
@@ -37,6 +40,7 @@ public class AbyssEntity extends MobEntity {
     private int stateTicks = 0;
     private float heading;
     private Vec3d home;
+    private ServerPlayerEntity preyInWater;
 
     public AbyssEntity(EntityType<? extends MobEntity> type, World world) {
         super(type, world);
@@ -73,7 +77,9 @@ public class AbyssEntity extends MobEntity {
         return new BodyControl(this) {
             @Override
             public void tick() {
-                // Arah badan diatur sendiri.
+                // Badan selalu mengikuti arah gerak, jadi kepala di depan.
+                AbyssEntity.this.bodyYaw = AbyssEntity.this.getYaw();
+                AbyssEntity.this.headYaw = AbyssEntity.this.getYaw();
             }
         };
     }
@@ -90,7 +96,32 @@ public class AbyssEntity extends MobEntity {
 
     @Override
     public void travel(Vec3d movementInput) {
+        if (!this.getWorld().isClient) {
+            double dy = MathHelper.clamp(targetY() - this.getY(), -0.35, 0.35);
+            Vec3d v = this.getVelocity();
+            this.setVelocity(v.x, dy, v.z);
+        }
         this.move(MovementType.SELF, this.getVelocity());
+        this.updateLimbs(false); // data gerak untuk animasi ekor
+    }
+
+    /** Di air: setengah tenggelam (bisa menyelam mengejar mangsa). Di darat: merayap. */
+    private double targetY() {
+        World world = this.getWorld();
+        int x = MathHelper.floor(this.getX());
+        int z = MathHelper.floor(this.getZ());
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return this.getY();
+
+        int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
+        boolean water = world.getFluidState(new BlockPos(x, top - 1, z)).isIn(FluidTags.WATER);
+        if (!water) return top - 1.0;
+
+        double swimY = top - 2.5;
+        if (this.preyInWater != null && this.preyInWater.getY() - 1.5 < swimY) {
+            int floor = world.getTopY(Heightmap.Type.OCEAN_FLOOR, x, z);
+            swimY = Math.max(this.preyInWater.getY() - 1.5, Math.min(floor - 1.0, swimY));
+        }
+        return swimY;
     }
 
     @Override
@@ -115,17 +146,18 @@ public class AbyssEntity extends MobEntity {
         this.stateTicks++;
 
         ServerPlayerEntity prey = NoiseTracker.loudestNear(world, this.getPos(), 128.0);
+        this.preyInWater = prey != null && prey.isTouchingWater() ? prey : null;
         if (prey == null) {
             setState(State.CRUISE);
             double angle = this.age * 0.008;
-            steer(this.home.add(Math.cos(angle) * 30, 8, Math.sin(angle) * 30), 0.25);
+            steer(this.home.add(Math.cos(angle) * 30, 0, Math.sin(angle) * 30), 0.2);
             return;
         }
 
         switch (this.state) {
             case CRUISE -> {
                 double angle = this.age * 0.02;
-                steer(prey.getPos().add(Math.cos(angle) * 22, 12, Math.sin(angle) * 22), 0.55);
+                steer(prey.getPos().add(Math.cos(angle) * 22, 0, Math.sin(angle) * 22), 0.4);
                 if (this.stateTicks > 100) {
                     setState(State.DIVE);
                     world.playSound(null, prey.getBlockPos(), SoundEvents.ENTITY_WARDEN_ROAR,
@@ -134,11 +166,14 @@ public class AbyssEntity extends MobEntity {
             }
             case DIVE -> {
                 Vec3d forward = forward();
-                Vec3d mouth = this.getPos().add(forward.multiply(5.0)).add(0, 2.0, 0);
-                Vec3d preyCenter = prey.getPos().add(0, 1.0, 0);
-                steer(prey.getPos().subtract(forward.multiply(4.0)).add(0, -1.0, 0), 0.85);
+                Vec3d mouth = this.getPos().add(forward.multiply(5.0));
+                double dx = mouth.x - prey.getX();
+                double dz = mouth.z - prey.getZ();
+                double height = prey.getY() - this.getY();
+                steer(prey.getPos(), 0.6);
 
-                if (mouth.squaredDistanceTo(preyCenter) < 16.0) {
+                // Pemain yang jauh lebih tinggi dari mulutnya aman.
+                if (dx * dx + dz * dz < 20.0 && height > -3.0 && height < 6.0) {
                     bite(prey);
                     setState(State.RETREAT);
                 } else if (this.stateTicks > 140) {
@@ -146,7 +181,7 @@ public class AbyssEntity extends MobEntity {
                 }
             }
             case RETREAT -> {
-                steer(this.getPos().add(forward().multiply(15)).add(0, 8, 0), 0.5);
+                steer(this.getPos().add(forward().multiply(15)), 0.4);
                 if (this.stateTicks > 60) setState(State.CRUISE);
             }
         }
@@ -166,9 +201,13 @@ public class AbyssEntity extends MobEntity {
     }
 
     private void steer(Vec3d goal, double speed) {
-        Vec3d delta = goal.subtract(this.getPos());
+        Vec3d delta = new Vec3d(goal.x - this.getX(), 0, goal.z - this.getZ());
         Vec3d desired = delta.lengthSquared() > 1.0 ? delta.normalize().multiply(speed) : Vec3d.ZERO;
-        this.setVelocity(this.getVelocity().lerp(desired, 0.08));
+        // Hanya maju ke arah hadap, sehingga tidak pernah meluncur menyamping.
+        double pace = this.getVelocity().horizontalLength();
+        pace += (desired.horizontalLength() - pace) * 0.08;
+        Vec3d ahead = forward().multiply(pace);
+        this.setVelocity(ahead.x, this.getVelocity().y, ahead.z);
         if (delta.x * delta.x + delta.z * delta.z > 4.0) {
             float wanted = (float) (MathHelper.atan2(delta.z, delta.x) * MathHelper.DEGREES_PER_RADIAN) - 90.0f;
             this.heading = MathHelper.stepUnwrappedAngleTowards(this.heading, wanted, 4.0f);

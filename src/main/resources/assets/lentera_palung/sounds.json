@@ -1,0 +1,6 @@
+{
+  "roar": {
+    "category": "hostile",
+    "sounds": [{ "name": "lentera_palung:roar", "stream": true }]
+  }
+}
