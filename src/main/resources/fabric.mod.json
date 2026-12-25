@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "lentera_palung",
+  "version": "1.0.0",
+  "name": "Lentera Palung",
+  "description": "Monster laut raksasa yang berburu di malam hari.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.lentera.LenteraMod"],
+    "client": ["com.lentera.client.LenteraClient"],
+    "voicechat": ["com.lentera.VoiceCompat"]
+  },
+  "mixins": ["lentera_palung.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": { "voicechat": "*" }
+}
